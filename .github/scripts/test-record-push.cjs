@@ -1,11 +1,12 @@
 'use strict';
 const assert=require('node:assert/strict');
 const record=require('./record-push.cjs');
-const {taipei,escape,block}=record.test;
+const {taipei,escape,block,summarize,DETAIL_LIMIT,CONCURRENCY,MAX_ATTEMPTS}=record.test;
+const noSleep=async()=>{};
 
 async function scenario({race=false,duplicate=false,created=false,forced=false,large=false}={}) {
   let writes=0,attempts=0,summary='',head='head1';
-  const blobs=new Map(),trees=new Map();
+  const trees=new Map();
   let index=duplicate ? [{id:'42'}] : large ? [{id:'40',actor:'older',branch:'main',workflow_created_at_taipei:'2026-10-29 00:00:00 +08:00',commits:[],detail:'pushes/40.md'}] : [];
   let readme='# Branch\n- 更新帳號：old\n- 更新時間：old\n\nKEEP ORIGINAL HISTORY\n';
   const github={rest:{repos:{
@@ -16,7 +17,6 @@ async function scenario({race=false,duplicate=false,created=false,forced=false,l
     getRef:async()=>({data:{object:{sha:head}}}),
     getCommit:async()=>({data:{tree:{sha:'baseTree'}}}),
     getBlob:async({file_sha})=>{assert.equal(file_sha,'indexBlob');return{data:{content:Buffer.from(JSON.stringify(index)).toString('base64')}};},
-    createBlob:async({content})=>{const sha='b'+blobs.size;blobs.set(sha,content);return{data:{sha}};},
     createTree:async({tree})=>{trees.set('tree'+attempts,tree);return{data:{sha:'tree'+attempts}};},
     createCommit:async({parents})=>{assert.deepEqual(parents,[head]);return{data:{sha:'commit'+attempts}};},
     updateRef:async({force})=>{
@@ -26,11 +26,11 @@ async function scenario({race=false,duplicate=false,created=false,forced=false,l
     }
   }}};
   const context={repo:{owner:'team',repo:'project'},runId:42,actor:'mm',payload:{ref:'refs/heads/feature/test',before:created?'0'.repeat(40):'before',after:'code',sender:{login:'mm'},created,forced,commits:[{id:'code'}]}};
-  await record({github,context,core:{info:()=>{},summary:{addRaw:s=>{summary=s;return{write:async()=>{}};}}}});
+  await record({github,context,sleep:noSleep,core:{info:()=>{},summary:{addRaw:s=>{summary=s;return{write:async()=>{}};}}}});
   if(duplicate){assert.equal(writes,0);return;}
   assert.equal(writes,1);
   const tree=[...trees.values()].at(-1);
-  const result=Object.fromEntries(tree.map(x=>[x.path,blobs.get(x.sha)]));
+  const result=Object.fromEntries(tree.map(x=>[x.path,x.content]));
   const final=JSON.parse(result['docs/team-activity/index.json']);
   assert.equal(final.filter(x=>x.id==='42').length,1);
   assert.equal(final[0].actor,'mm');
@@ -44,10 +44,80 @@ async function scenario({race=false,duplicate=false,created=false,forced=false,l
   if(created)assert(final[0].scope.includes('建立新分支'));
   if(forced)assert(final[0].scope.includes('強制推送'));
 }
+
+// Failure and scale cases: a small in-memory repository that applies written trees to `files`.
+function fakeRepo({files={},shas=['s1'],message=sha=>`m ${sha}`,filesOf=()=>[],updateRef=()=>{},head=()=>'h'}={}) {
+  const calls={},infos=[];let tree,active=0,peak=0;
+  const count=name=>{calls[name]=(calls[name]||0)+1;return calls[name];};
+  const fail=(status,text)=>{throw Object.assign(new Error(text),{status});};
+  const github={rest:{repos:{
+    compareCommitsWithBasehead:async({page,per_page})=>{count('compare');return{data:{commits:shas.slice((page-1)*per_page,page*per_page).map(sha=>({sha,commit:{message:message(sha)},author:{login:'dev'}}))}};},
+    getCommit:async({ref,page,per_page})=>{count('getCommit');peak=Math.max(peak,++active);await new Promise(setImmediate);active--;
+      return{data:{commit:{message:message(ref),author:{name:'n',date:'2026-10-29T16:00:00Z'},committer:{date:'2026-10-29T16:00:00Z'}},author:{login:'dev'},files:filesOf(ref).slice((page-1)*per_page,page*per_page)}};},
+    getContent:async({path})=>path in files?{data:{content:Buffer.from(files[path]).toString('base64')}}:fail(404,'Not Found')
+  },actions:{getWorkflowRun:async()=>({data:{created_at:'2026-10-29T16:02:03Z'}})},git:{
+    getRef:async()=>{const sha=head(count('getRef'));return sha?{data:{object:{sha}}}:fail(404,'Not Found');},
+    getCommit:async()=>({data:{tree:{sha:'t'}}}),
+    createTree:async args=>{tree=args.tree;return{data:{sha:'t2'}};},
+    createCommit:async()=>({data:{sha:'c'}}),
+    updateRef:async()=>{const status=updateRef(count('updateRef'));if(status)fail(status,'rejected');for(const f of tree)files[f.path]=f.content;}
+  }}};
+  const context={repo:{owner:'team',repo:'project'},runId:42,actor:'mm',payload:{ref:'refs/heads/main',before:'before',after:shas.at(-1),sender:{login:'mm'}}};
+  const run=()=>record({github,context,sleep:noSleep,core:{info:m=>infos.push(m),summary:{addRaw:()=>({write:async()=>{}})}}});
+  return{run,files,calls,infos,peak:()=>peak,index:()=>JSON.parse(files['docs/team-activity/index.json']),detail:()=>files['docs/team-activity/pushes/42.md']};
+}
+
+async function extraCases() {
+  // A missing end marker must not delete handwritten text, however many times it runs.
+  const broken='# T\n<!-- team-activity:start -->\nold\n\n手寫內容\n';
+  let twice=block(block(broken,'v1'),'v2');
+  assert(twice.includes('手寫內容')&&twice.includes('v2')&&!twice.includes('v1'));
+  assert(block(broken+'<!-- team-activity:end -->','$& $1').includes('$& $1'));
+
+  // File names and commit messages are text, not Markdown.
+  assert(!escape('__init__.py').includes('_'));
+  assert(!escape('x](https://evil.example) [y').includes(']('));
+
+  // Bot commits are left out of summaries unless nothing else is there.
+  const bot={message:'docs: record team upload 1'};
+  assert.equal(summarize([{message:'a'},bot,{message:'b'}]),'a；b');
+  assert.equal(summarize([bot]),bot.message);
+
+  // Large push: paginated, bounded concurrency, detail only for the newest commits, order kept.
+  const shas=Array.from({length:DETAIL_LIMIT+50},(_,i)=>`s${i}`);
+  let r=fakeRepo({shas});await r.run();
+  assert.equal(r.calls.compare,4);assert.equal(r.calls.getCommit,DETAIL_LIMIT);assert.equal(r.peak(),CONCURRENCY);
+  assert.deepEqual(r.index()[0].commits.map(c=>c.sha),shas);
+  assert.equal(r.index()[0].commits[0].message,'m s0');assert(r.index()[0].scope.includes('較舊的 50 筆'));
+
+  // A commit with more than one page of files.
+  r=fakeRepo({filesOf:()=>Array.from({length:150},(_,i)=>({filename:`f${i}.js`,status:'added',additions:1,deletions:0}))});await r.run();
+  assert(r.detail().includes('f149.js')&&r.detail().includes('API 已完整回傳'));
+
+  // Missing README and index are created.
+  assert(r.files['README.md'].startsWith('# Project'));
+
+  // Conflict markers in the index: clear error, nothing written.
+  const conflicted='[\n<<<<<<< HEAD\n]';
+  r=fakeRepo({files:{'docs/team-activity/index.json':conflicted}});
+  await assert.rejects(r.run(),/不是有效的 JSON/);
+  assert.equal(r.files['docs/team-activity/index.json'],conflicted);
+
+  // Branch rule rejection fails at once; a transient 409 is retried up to the limit.
+  r=fakeRepo({updateRef:()=>422});await assert.rejects(r.run(),{status:422});assert.equal(r.calls.updateRef,1);
+  r=fakeRepo({updateRef:n=>n===1?409:0});await r.run();assert.equal(r.calls.updateRef,2);assert.equal(r.index().length,1);
+  r=fakeRepo({updateRef:()=>409});await assert.rejects(r.run(),{status:409});assert.equal(r.calls.updateRef,MAX_ATTEMPTS);
+
+  // Branch deleted before recording, or between attempts: finish without error.
+  r=fakeRepo({head:()=>null});await r.run();assert(r.infos[0].includes('no longer exists'));assert.equal(r.calls.updateRef,undefined);
+  r=fakeRepo({head:n=>n===1?'h':null,updateRef:()=>422});await r.run();assert(r.infos.at(-1).includes('no longer exists'));
+}
+
 (async()=>{
   assert.equal(taipei('2026-10-29T16:02:03Z'),'2026-10-30 00:02:03 +08:00');
   assert.equal(escape('<x>|\n'),'&lt;x&gt;&#124; ');
   const once=block('original','one');assert.equal((block(once,'two').match(/team-activity:start/g)||[]).length,1);
   await scenario();await scenario({race:true});await scenario({duplicate:true});await scenario({created:true});await scenario({forced:true});await scenario({large:true});
-  console.log('PASS: timestamp, escaping, README preservation, normal push, concurrent retry, rerun deduplication, new branch, forced push, index over 1 MB');
+  await extraCases();
+  console.log('PASS: timestamp, escaping, README preservation, normal push, concurrent retry, rerun deduplication, new branch, forced push, index over 1 MB, broken markers, Markdown escaping, bot commit filter, 350-commit push, file pagination, corrupt index, branch rule, 409 retry, deleted branch');
 })().catch(e=>{console.error(e);process.exitCode=1;});

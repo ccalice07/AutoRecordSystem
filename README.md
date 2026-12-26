@@ -32,6 +32,8 @@ README 會出現像這樣的區塊（以下為虛構範例）：
    docs/team-activity/GUIDE.md
    ```
 
+   想在修改腳本時自動跑測試，再加上 `.github/workflows/test.yml`（選用）。
+
    `docs/team-activity/` 底下的其他檔案是本專案自己的紀錄，**不要複製**，系統會自動產生。
 
 2. 確認專案的 **Settings → Actions → General** 允許執行 Actions。
@@ -58,7 +60,7 @@ push → record-push.yml 觸發 → record-push.cjs 讀取提交與檔案差異 
 
 ## 測試
 
-需要 Node.js，不會連線到 GitHub：
+修改 `.github/scripts/` 後 push，GitHub 會自動執行測試。也可以在自己的電腦執行，需要 Node.js，不會連線到 GitHub：
 
 ```bash
 node .github/scripts/test-record-push.cjs
