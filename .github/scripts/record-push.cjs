@@ -92,14 +92,20 @@ async function mapLimit(items, limit, fn) {
 // 決定這次 push 要收錄哪些提交。brief 是不必逐筆查詢就能取得的基本資料。
 async function listCommits(github, base, e) {
   const brief=new Map();
-  if (/^0+$/.test(e.before)) {
+  const fromPayload=scope=>{
     for(const c of e.commits||[]) brief.set(c.id,{message:c.message,author_login:c.author?.username});
-    return {shas:brief.size?[...brief.keys()]:[e.after],brief,
-      scope:'建立新分支：收錄 push payload 提供的提交（無 before 可比較）；不補登既有歷史。'};
-  }
+    return {shas:brief.size?[...brief.keys()]:[e.after],brief,scope};
+  };
+  if (/^0+$/.test(e.before)) return fromPayload('建立新分支：收錄 push payload 提供的提交（無 before 可比較）；不補登既有歷史。');
   // Compare pagination covers commits, not its 300-file overview limit.
   for(let page=1;;page++) {
-    const {data}=await github.rest.repos.compareCommitsWithBasehead({...base,basehead:`${e.before}...${e.after}`,per_page:100,page});
+    let data;
+    try { ({data}=await github.rest.repos.compareCommitsWithBasehead({...base,basehead:`${e.before}...${e.after}`,per_page:100,page})); }
+    catch(err) {
+      // A force push that rewrote the root commit leaves no common ancestor to compare with.
+      if(err.status===404&&e.forced) return fromPayload('強制推送：新舊歷史無法比較（例如改寫了第一個提交）；收錄 push payload 提供的提交，不含被移除的歷史。');
+      throw err;
+    }
     for(const c of data.commits) brief.set(c.sha,{message:c.commit?.message,author_login:c.author?.login});
     if(data.commits.length<100) break;
   }
