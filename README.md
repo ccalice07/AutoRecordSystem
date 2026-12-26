@@ -1,5 +1,7 @@
 # AutoRecordSystem 自動更新紀錄系統
 
+**繁體中文** | [English](README.en.md)
+
 用 GitHub Actions 自動記錄「誰、在什麼時候、上傳了什麼」。組員每次 push，系統就把上傳帳號、時間、提交訊息與檔案差異整理成表格，寫回專案的 README，不必再手動維護更新紀錄。
 
 ## 效果
