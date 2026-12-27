@@ -46,7 +46,7 @@ async function scenario({race=false,duplicate=false,created=false,forced=false,l
 }
 
 // Failure and scale cases: a small in-memory repository that applies written trees to `files`.
-function fakeRepo({files={},shas=['s1'],message=sha=>`m ${sha}`,filesOf=()=>[],updateRef=()=>{},head=()=>'h',unrelated=false,forced=false}={}) {
+function fakeRepo({files={},shas=['s1'],message=sha=>`m ${sha}`,filesOf=()=>[],updateRef=()=>{},head=()=>'h',unrelated=false,forced=false,payload={}}={}) {
   const calls={},infos=[];let tree,active=0,peak=0;
   const count=name=>{calls[name]=(calls[name]||0)+1;return calls[name];};
   const fail=(status,text)=>{throw Object.assign(new Error(text),{status});};
@@ -62,7 +62,7 @@ function fakeRepo({files={},shas=['s1'],message=sha=>`m ${sha}`,filesOf=()=>[],u
     createCommit:async()=>({data:{sha:'c'}}),
     updateRef:async()=>{const status=updateRef(count('updateRef'));if(status)fail(status,'rejected');for(const f of tree)files[f.path]=f.content;}
   }}};
-  const context={repo:{owner:'team',repo:'project'},runId:42,actor:'mm',payload:{ref:'refs/heads/main',before:'before',after:shas.at(-1),forced,sender:{login:'mm'},commits:shas.map(id=>({id,message:message(id),author:{username:'dev'}}))}};
+  const context={repo:{owner:'team',repo:'project'},runId:42,actor:'mm',payload:{ref:'refs/heads/main',before:'before',after:shas.at(-1),forced,sender:{login:'mm'},commits:shas.map(id=>({id,message:message(id),author:{username:'dev'}})),...payload}};
   const run=()=>record({github,context,sleep:noSleep,core:{info:m=>infos.push(m),summary:{addRaw:()=>({write:async()=>{}})}}});
   return{run,files,calls,infos,peak:()=>peak,index:()=>JSON.parse(files['docs/team-activity/index.json']),detail:()=>files['docs/team-activity/pushes/42.md']};
 }
@@ -113,6 +113,15 @@ async function extraCases() {
   assert.deepEqual(r.index()[0].commits.map(c=>c.sha),['n1','n2']);assert(r.index()[0].scope.includes('無法比較'));
   r=fakeRepo({unrelated:true});await assert.rejects(r.run(),{status:404});
 
+  // A renamed branch, or one created from existing history, is not an upload; a new branch with new commits is.
+  const created={before:'0'.repeat(40),created:true};
+  for(const commits of [[],undefined,[{id:'b',message:'docs: record team upload 1'}]]) {
+    r=fakeRepo({payload:{...created,commits}});await r.run();
+    assert.deepEqual(r.files,{});assert.deepEqual(r.calls,{});assert(r.infos[0].includes('nothing to record'));
+  }
+  r=fakeRepo({payload:{...created,commits:[{id:'b',message:'docs: record team upload 1'},{id:'s1',message:'m s1'}]}});await r.run();
+  assert.equal(r.index()[0].commits.length,2);
+
   // Branch deleted before recording, or between attempts: finish without error.
   r=fakeRepo({head:()=>null});await r.run();assert(r.infos[0].includes('no longer exists'));assert.equal(r.calls.updateRef,undefined);
   r=fakeRepo({head:n=>n===1?'h':null,updateRef:()=>422});await r.run();assert(r.infos.at(-1).includes('no longer exists'));
@@ -124,5 +133,5 @@ async function extraCases() {
   const once=block('original','one');assert.equal((block(once,'two').match(/team-activity:start/g)||[]).length,1);
   await scenario();await scenario({race:true});await scenario({duplicate:true});await scenario({created:true});await scenario({forced:true});await scenario({large:true});
   await extraCases();
-  console.log('PASS: timestamp, escaping, README preservation, normal push, concurrent retry, rerun deduplication, new branch, forced push, index over 1 MB, broken markers, Markdown escaping, bot commit filter, 350-commit push, file pagination, corrupt index, branch rule, 409 retry, unrelated history, deleted branch');
+  console.log('PASS: timestamp, escaping, README preservation, normal push, concurrent retry, rerun deduplication, new branch, forced push, index over 1 MB, broken markers, Markdown escaping, bot commit filter, 350-commit push, file pagination, corrupt index, branch rule, 409 retry, unrelated history, renamed branch, deleted branch');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -51,9 +51,11 @@ function report(r, repo) {
   return lines.join('\n') + '\n';
 }
 
+const isBotCommit = c => !!c.message?.startsWith(BOT_COMMIT);
+
 // 摘要省略本系統自己的提交；全部都是時仍照列，避免出現空白摘要。
 function summarize(commits) {
-  const own = commits.filter(c => !c.message.startsWith(BOT_COMMIT));
+  const own = commits.filter(c => !isBotCommit(c));
   return (own.length ? own : commits).map(c => escape(c.message)).join('；');
 }
 
@@ -201,6 +203,10 @@ async function writeRecord({github, core, base, entry, detail, sleep}) {
 module.exports = async function recordPush({github, context, core, sleep=ms=>new Promise(done=>setTimeout(done,ms))}) {
   const e=context.payload;
   if (e.deleted || !e.ref?.startsWith('refs/heads/')) return;
+  // Renaming a branch, or creating one from existing history, uploads nothing new.
+  if (/^0+$/.test(e.before) && (e.commits||[]).every(isBotCommit)) {
+    core.info('New branch without new commits; nothing to record.');return;
+  }
   const {owner,repo}=context.repo;
   const base={owner,repo};
   const id=String(context.runId); // reruns update no history; same event is idempotent

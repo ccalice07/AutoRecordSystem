@@ -22,50 +22,6 @@
     "detail": "pushes/52121613301.md"
   },
   {
-    "id": "52121323792",
-    "branch": "main",
-    "actor": "ccalice07",
-    "sender": "ccalice07",
-    "before": "0000000000000000000000000000000000000000",
-    "after": "2ee371c812a08eb31bee056cebed14e5a5678144",
-    "created": true,
-    "forced": false,
-    "scope": "建立新分支：收錄 push payload 提供的提交（無 before 可比較）；不補登既有歷史。",
-    "workflow_created_at_taipei": "2026-12-27 22:16:01 +08:00",
-    "recorded_at_taipei": "2026-12-27 22:16:10 +08:00",
-    "run_url": "https://github.com/ccalice07/AutoRecordSystem/actions/runs/52121323792",
-    "commits": [
-      {
-        "sha": "2ee371c812a08eb31bee056cebed14e5a5678144",
-        "message": "docs: record team upload 52120179533",
-        "author_login": "github-actions[bot]"
-      }
-    ],
-    "detail": "pushes/52121323792.md"
-  },
-  {
-    "id": "52120179533",
-    "branch": "main-tmp",
-    "actor": "ccalice07",
-    "sender": "ccalice07",
-    "before": "0000000000000000000000000000000000000000",
-    "after": "591eb6e961c0261da9e097c7e6164f40962fd520",
-    "created": true,
-    "forced": false,
-    "scope": "建立新分支：收錄 push payload 提供的提交（無 before 可比較）；不補登既有歷史。",
-    "workflow_created_at_taipei": "2026-12-27 22:06:41 +08:00",
-    "recorded_at_taipei": "2026-12-27 22:06:53 +08:00",
-    "run_url": "https://github.com/ccalice07/AutoRecordSystem/actions/runs/52120179533",
-    "commits": [
-      {
-        "sha": "591eb6e961c0261da9e097c7e6164f40962fd520",
-        "message": "docs: record team upload 51929715564",
-        "author_login": "github-actions[bot]"
-      }
-    ],
-    "detail": "pushes/52120179533.md"
-  },
-  {
     "id": "51929715564",
     "branch": "main",
     "actor": "ccalice07",
