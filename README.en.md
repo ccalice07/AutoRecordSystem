@@ -19,6 +19,9 @@ The example is translated. The headings and labels the system generates are in T
 
 ## Features
 
+- **Made for group projects**: teammates and teachers can see every upload by opening the README. The generated tables are in Traditional Chinese.
+- **Separates uploader from commit author**: when someone pushes a teammate's work or merges a branch, you can still see who uploaded it and who wrote it.
+- **Keeps full details of every upload**: lists each commit and the lines added and deleted in each file. The README shows only recent records, but older details are kept.
 - **Automatic**: records pushes from the GitHub website, GitHub Desktop and the command line, on every branch.
 - **No keys to set up**: uses GitHub's built-in `GITHUB_TOKEN` and has no packages to install.
 - **Keeps your content**: only the automatic section of the README is updated.
