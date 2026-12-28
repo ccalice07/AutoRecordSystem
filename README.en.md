@@ -23,6 +23,7 @@ The example is translated. The headings and labels the system generates are in T
 - **Separates uploader from commit author**: when someone pushes a teammate's work or merges a branch, you can still see who uploaded it and who wrote it.
 - **Keeps full details of every upload**: lists each commit and the lines added and deleted in each file. The README shows only recent records, but older details are kept.
 - **Automatic**: records pushes from the GitHub website, GitHub Desktop and the command line, on every branch.
+- **All in one place**: uploads from every branch are recorded on the default branch (usually `main`) and labelled with the branch they came from, so the record files do not cause merge conflicts.
 - **No keys to set up**: uses GitHub's built-in `GITHUB_TOKEN` and has no packages to install.
 - **Keeps your content**: only the automatic section of the README is updated.
 - **Handles simultaneous pushes**: if the branch has moved on, it reads the latest version and tries again. It never force-pushes.
@@ -46,12 +47,12 @@ The example is translated. The headings and labels the system generates are in T
 2. In your project, check that **Settings → Actions → General** allows Actions to run.
 3. Commit and push to the default branch. That push becomes your first record.
 
-The system adds a `github-actions[bot]` commit after each push, so **run `git pull` before your next push**. If branch protection rules block direct writes, ask an administrator to adjust them.
+The system adds a `github-actions[bot]` commit to the default branch after each push, so **run `git pull` before you push to the default branch**. Other branches are not affected. If protection rules on the default branch block direct writes, ask an administrator to adjust them.
 
 ## How it works
 
 ```text
-push → record-push.yml starts → record-push.cjs reads the commits and file changes → a bot commit writes the record to the same branch
+push → record-push.yml starts → record-push.cjs reads the commits and file changes → a bot commit writes the record to the default branch
 ```
 
 | Generated file | Contents |

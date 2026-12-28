@@ -2,6 +2,8 @@
 
 // README 自動區塊顯示的最近筆數；總表與 index.json 一律保留全部。
 const README_LIMIT = 100;
+// 每筆摘要列出的最新提交數；完整清單保留在明細與 index.json。
+const SUMMARY_LIMIT = 5;
 // 單次上傳逐筆查詢檔案明細的提交上限；更舊的提交只記錄訊息，避免用盡 GITHUB_TOKEN 每小時 1,000 次的額度。
 const DETAIL_LIMIT = 300;
 const CONCURRENCY = 8;
@@ -43,7 +45,8 @@ function report(r, repo) {
       `- [${c.sha}](${base}/commit/${c.sha})`,
       `- GitHub 作者：${escape(c.author_login)}；Git 作者名稱：${escape(c.author_name)}`,
       `- 作者時間：${c.author_time ? taipei(c.author_time) : '未記錄'}；提交者時間：${c.committer_time ? taipei(c.committer_time) : '未記錄'}`,
-      `- 檔案清單完整性：${c.files_complete ? 'API 已完整回傳' : 'API 上限，請以提交頁面為準'}`, '',
+      `- 檔案清單完整性：${c.files_complete ? 'API 已完整回傳' : 'API 上限，請以提交頁面為準'}`,
+      ...(c.is_merge ? ['- 合併提交：以下差異與被合併的提交重複，統計行數時請勿重複計算'] : []), '',
       '| 檔案 | 動作 | 新增行 | 刪除行 |', '|---|---|---:|---:|');
     for (const f of c.files) lines.push(`| ${escape(f.filename)}${f.previous_filename ? '（原：'+escape(f.previous_filename)+'）' : ''} | ${escape(f.status)} | ${f.additions} | ${f.deletions} |`);
     lines.push('');
@@ -51,12 +54,16 @@ function report(r, repo) {
   return lines.join('\n') + '\n';
 }
 
-const isBotCommit = c => !!c.message?.startsWith(BOT_COMMIT);
+// 訊息與作者都要符合，避免一般提交只靠訊息就不被列出。
+const isBotCommit = c => !!c.message?.startsWith(BOT_COMMIT)
+  && (c.author_login ?? c.author?.username ?? c.author?.name) === 'github-actions[bot]';
 
 // 摘要省略本系統自己的提交；全部都是時仍照列，避免出現空白摘要。
 function summarize(commits) {
   const own = commits.filter(c => !isBotCommit(c));
-  return (own.length ? own : commits).map(c => escape(c.message)).join('；');
+  const list = own.length ? own : commits;
+  const text = list.slice(-SUMMARY_LIMIT).map(c => escape(c.message)).join('；');
+  return list.length > SUMMARY_LIMIT ? `${text}（最新 ${SUMMARY_LIMIT} 筆，共 ${list.length} 筆）` : text;
 }
 
 function renderTable(index) {
@@ -128,7 +135,7 @@ async function fetchCommit(github, base, sha) {
   }
   return {sha,message:first.commit.message,author_login:first.author?.login||null,
     author_name:first.commit.author?.name||null,author_time:first.commit.author?.date||null,
-    committer_time:first.commit.committer?.date||null,files_complete:complete,files};
+    committer_time:first.commit.committer?.date||null,files_complete:complete,is_merge:(first.parents||[]).length>1,files};
 }
 
 async function collectCommits(github, base, e) {
@@ -171,11 +178,12 @@ async function createRecordCommit(github, base, head, id, contents) {
 }
 
 // No cancellation group: every push gets a record. Optimistic retries merge concurrent records.
-async function writeRecord({github, core, base, entry, detail, sleep}) {
-  const {id,branch}=entry;
-  let head=await getHead(github,base,branch);
+// Every branch records to `target` (the default branch), so merging branches never conflicts over these files.
+async function writeRecord({github, core, base, target, entry, detail, sleep}) {
+  const {id}=entry;
+  let head=await getHead(github,base,target);
   for(let attempt=1;;attempt++) {
-    if(!head){core.info(`Branch ${branch} no longer exists; the job summary is the only record.`);return;}
+    if(!head){core.info(`Branch ${target} no longer exists; the job summary is the only record.`);return;}
     const old=parseIndex(await getText(github,base,INDEX_PATH,head,'[]'));
     if(old.some(r=>r.id===id)){core.info('This push is already recorded.');return;}
     const index=addToIndex(old,entry);
@@ -186,12 +194,12 @@ async function writeRecord({github, core, base, entry, detail, sleep}) {
       'docs/team-activity/README.md':renderTable(index),
       'README.md':renderReadme(readme,index)});
     try {
-      await github.rest.git.updateRef({...base,ref:`heads/${branch}`,sha,force:false});
-      core.info(`Recorded upload ${id} on ${branch}`);return;
+      await github.rest.git.updateRef({...base,ref:`heads/${target}`,sha,force:false});
+      core.info(`Recorded upload ${id} from ${entry.branch} on ${target}`);return;
     } catch(err) {
       if(![409,422].includes(err.status)||attempt===MAX_ATTEMPTS) throw err;
       await sleep(500*2**(attempt-1)+Math.random()*500);
-      const next=await getHead(github,base,branch);
+      const next=await getHead(github,base,target);
       // 422 while the branch did not move means a branch rule rejected the write; retrying cannot help.
       if(err.status===422&&next===head) throw err;
       head=next;
@@ -219,6 +227,6 @@ module.exports = async function recordPush({github, context, core, sleep=ms=>new
     run_url:`https://github.com/${owner}/${repo}/actions/runs/${id}`,commits};
   const detail=report(entry,`${owner}/${repo}`);
   await core.summary.addRaw(detail).write();
-  await writeRecord({github,core,base,entry,detail,sleep});
+  await writeRecord({github,core,base,target:e.repository?.default_branch||entry.branch,entry,detail,sleep});
 };
-module.exports.test={escape,taipei,block,report,summarize,DETAIL_LIMIT,CONCURRENCY,MAX_ATTEMPTS};
+module.exports.test={escape,taipei,block,report,summarize,SUMMARY_LIMIT,DETAIL_LIMIT,CONCURRENCY,MAX_ATTEMPTS};

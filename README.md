@@ -21,6 +21,7 @@ README 會出現像這樣的區塊（以下為虛構範例）：
 - **分開記錄上傳者與 commit 作者**：代替組員上傳或合併分支時，仍看得出是誰上傳、內容是誰寫的。
 - **每次上傳都有永久明細**：列出每筆提交，以及每個檔案新增、刪除的行數；README 只顯示最近的紀錄，舊明細仍會保留。
 - **自動執行**：網頁編輯、GitHub Desktop、指令 push 都會記錄，所有分支適用。
+- **集中在一處**：各分支的上傳都記到預設分支（通常是 `main`），並標示來源分支；合併時不會因紀錄檔衝突。
 - **不需要額外設定金鑰**：使用 GitHub 內建的 `GITHUB_TOKEN`，也沒有要安裝的套件。
 - **不覆蓋原本內容**：只更新 README 裡的自動區塊，手寫內容會保留。
 - **多人同時上傳也不漏**：遇到衝突會重讀最新版本再重試，不使用強制推送。
@@ -44,12 +45,12 @@ README 會出現像這樣的區塊（以下為虛構範例）：
 2. 確認專案的 **Settings → Actions → General** 允許執行 Actions。
 3. commit 並 push 到預設分支。這次 push 就會成為第一筆紀錄。
 
-系統每次會多一筆 `github-actions[bot]` 的 commit，所以**下次 push 前請先 `git pull`**。如果分支保護規則禁止直接寫入，需要請管理員調整。
+系統每次會在預設分支多一筆 `github-actions[bot]` 的 commit，所以**在預設分支 push 前請先 `git pull`**；其他分支不受影響。如果預設分支的保護規則禁止直接寫入，需要請管理員調整。
 
 ## 運作方式
 
 ```text
-push → record-push.yml 觸發 → record-push.cjs 讀取提交與檔案差異 → 以一筆 bot commit 寫回同一分支
+push → record-push.yml 觸發 → record-push.cjs 讀取提交與檔案差異 → 以一筆 bot commit 寫到預設分支
 ```
 
 | 產生的檔案 | 內容 |

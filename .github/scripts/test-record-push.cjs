@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const record=require('./record-push.cjs');
-const {taipei,escape,block,summarize,DETAIL_LIMIT,CONCURRENCY,MAX_ATTEMPTS}=record.test;
+const {taipei,escape,block,summarize,SUMMARY_LIMIT,DETAIL_LIMIT,CONCURRENCY,MAX_ATTEMPTS}=record.test;
 const noSleep=async()=>{};
 
 async function scenario({race=false,duplicate=false,created=false,forced=false,large=false}={}) {
@@ -46,25 +46,26 @@ async function scenario({race=false,duplicate=false,created=false,forced=false,l
 }
 
 // Failure and scale cases: a small in-memory repository that applies written trees to `files`.
-function fakeRepo({files={},shas=['s1'],message=sha=>`m ${sha}`,filesOf=()=>[],updateRef=()=>{},head=()=>'h',unrelated=false,forced=false,payload={}}={}) {
-  const calls={},infos=[];let tree,active=0,peak=0;
+function fakeRepo({files={},shas=['s1'],message=sha=>`m ${sha}`,filesOf=()=>[],updateRef=()=>{},head=()=>'h',unrelated=false,forced=false,payload={},parents=[{}]}={}) {
+  const calls={},infos=[],written=[];let tree,active=0,peak=0;
+  const read=new Set();
   const count=name=>{calls[name]=(calls[name]||0)+1;return calls[name];};
   const fail=(status,text)=>{throw Object.assign(new Error(text),{status});};
   const github={rest:{repos:{
     compareCommitsWithBasehead:async({page,per_page})=>{count('compare');if(unrelated)fail(404,'No common ancestor');return{data:{commits:shas.slice((page-1)*per_page,page*per_page).map(sha=>({sha,commit:{message:message(sha)},author:{login:'dev'}}))}};},
     getCommit:async({ref,page,per_page})=>{count('getCommit');peak=Math.max(peak,++active);await new Promise(setImmediate);active--;
-      return{data:{commit:{message:message(ref),author:{name:'n',date:'2026-10-29T16:00:00Z'},committer:{date:'2026-10-29T16:00:00Z'}},author:{login:'dev'},files:filesOf(ref).slice((page-1)*per_page,page*per_page)}};},
+      return{data:{commit:{message:message(ref),author:{name:'n',date:'2026-10-29T16:00:00Z'},committer:{date:'2026-10-29T16:00:00Z'}},author:{login:'dev'},parents,files:filesOf(ref).slice((page-1)*per_page,page*per_page)}};},
     getContent:async({path})=>path in files?{data:{content:Buffer.from(files[path]).toString('base64')}}:fail(404,'Not Found')
   },actions:{getWorkflowRun:async()=>({data:{created_at:'2026-10-29T16:02:03Z'}})},git:{
-    getRef:async()=>{const sha=head(count('getRef'));return sha?{data:{object:{sha}}}:fail(404,'Not Found');},
+    getRef:async({ref})=>{read.add(ref);const sha=head(count('getRef'));return sha?{data:{object:{sha}}}:fail(404,'Not Found');},
     getCommit:async()=>({data:{tree:{sha:'t'}}}),
     createTree:async args=>{tree=args.tree;return{data:{sha:'t2'}};},
     createCommit:async()=>({data:{sha:'c'}}),
-    updateRef:async()=>{const status=updateRef(count('updateRef'));if(status)fail(status,'rejected');for(const f of tree)files[f.path]=f.content;}
+    updateRef:async({ref})=>{const status=updateRef(count('updateRef'));if(status)fail(status,'rejected');written.push(ref);for(const f of tree)files[f.path]=f.content;}
   }}};
   const context={repo:{owner:'team',repo:'project'},runId:42,actor:'mm',payload:{ref:'refs/heads/main',before:'before',after:shas.at(-1),forced,sender:{login:'mm'},commits:shas.map(id=>({id,message:message(id),author:{username:'dev'}})),...payload}};
   const run=()=>record({github,context,sleep:noSleep,core:{info:m=>infos.push(m),summary:{addRaw:()=>({write:async()=>{}})}}});
-  return{run,files,calls,infos,peak:()=>peak,index:()=>JSON.parse(files['docs/team-activity/index.json']),detail:()=>files['docs/team-activity/pushes/42.md']};
+  return{run,written,read,files,calls,infos,peak:()=>peak,index:()=>JSON.parse(files['docs/team-activity/index.json']),detail:()=>files['docs/team-activity/pushes/42.md']};
 }
 
 async function extraCases() {
@@ -79,9 +80,15 @@ async function extraCases() {
   assert(!escape('x](https://evil.example) [y').includes(']('));
 
   // Bot commits are left out of summaries unless nothing else is there.
-  const bot={message:'docs: record team upload 1'};
+  const bot={message:'docs: record team upload 1',author_login:'github-actions[bot]'};
   assert.equal(summarize([{message:'a'},bot,{message:'b'}]),'a；b');
   assert.equal(summarize([bot]),bot.message);
+  // The message alone does not make a commit a bot commit.
+  assert.equal(summarize([{message:'a'},{...bot,author_login:'mm'}]),`a；${bot.message}`);
+  // Long summaries keep the newest commits and the total.
+  const many=Array.from({length:SUMMARY_LIMIT+2},(_,i)=>({message:`c${i}`}));
+  assert.equal(summarize(many),`${many.slice(2).map(c=>c.message).join('；')}（最新 ${SUMMARY_LIMIT} 筆，共 ${many.length} 筆）`);
+  assert(!summarize(many.slice(2)).includes('共'));
 
   // Large push: paginated, bounded concurrency, detail only for the newest commits, order kept.
   const shas=Array.from({length:DETAIL_LIMIT+50},(_,i)=>`s${i}`);
@@ -93,6 +100,17 @@ async function extraCases() {
   // A commit with more than one page of files.
   r=fakeRepo({filesOf:()=>Array.from({length:150},(_,i)=>({filename:`f${i}.js`,status:'added',additions:1,deletions:0}))});await r.run();
   assert(r.detail().includes('f149.js')&&r.detail().includes('API 已完整回傳'));
+
+  // A push to any branch is recorded on the default branch, labelled with its source; retries stay there too.
+  for(const ref of ['refs/heads/feature/x','refs/heads/main']) {
+    r=fakeRepo({updateRef:n=>n===1?409:0,payload:{ref,repository:{default_branch:'main'}}});await r.run();
+    assert.deepEqual(r.written,['heads/main']);assert.deepEqual([...r.read],['heads/main']);
+    assert.equal(r.index()[0].branch,ref.slice(11));
+  }
+
+  // Merge commits repeat the merged diff, so the detail says so.
+  r=fakeRepo({parents:[{},{}]});await r.run();assert(r.detail().includes('合併提交'));
+  r=fakeRepo();await r.run();assert(!r.detail().includes('合併提交：'));
 
   // Missing README and index are created.
   assert(r.files['README.md'].startsWith('# Project'));
@@ -115,12 +133,14 @@ async function extraCases() {
 
   // A renamed branch, or one created from existing history, is not an upload; a new branch with new commits is.
   const created={before:'0'.repeat(40),created:true};
-  for(const commits of [[],undefined,[{id:'b',message:'docs: record team upload 1'}]]) {
+  for(const commits of [[],undefined,[{id:'b',message:'docs: record team upload 1',author:{username:'github-actions[bot]'}}]]) {
     r=fakeRepo({payload:{...created,commits}});await r.run();
     assert.deepEqual(r.files,{});assert.deepEqual(r.calls,{});assert(r.infos[0].includes('nothing to record'));
   }
-  r=fakeRepo({payload:{...created,commits:[{id:'b',message:'docs: record team upload 1'},{id:'s1',message:'m s1'}]}});await r.run();
+  r=fakeRepo({payload:{...created,commits:[{id:'b',message:'docs: record team upload 1',author:{username:'github-actions[bot]'}},{id:'s1',message:'m s1'}]}});await r.run();
   assert.equal(r.index()[0].commits.length,2);
+  r=fakeRepo({payload:{...created,commits:[{id:'s1',message:'docs: record team upload 1',author:{username:'mm'}}]}});await r.run();
+  assert.equal(r.index().length,1);
 
   // Branch deleted before recording, or between attempts: finish without error.
   r=fakeRepo({head:()=>null});await r.run();assert(r.infos[0].includes('no longer exists'));assert.equal(r.calls.updateRef,undefined);
@@ -133,5 +153,5 @@ async function extraCases() {
   const once=block('original','one');assert.equal((block(once,'two').match(/team-activity:start/g)||[]).length,1);
   await scenario();await scenario({race:true});await scenario({duplicate:true});await scenario({created:true});await scenario({forced:true});await scenario({large:true});
   await extraCases();
-  console.log('PASS: timestamp, escaping, README preservation, normal push, concurrent retry, rerun deduplication, new branch, forced push, index over 1 MB, broken markers, Markdown escaping, bot commit filter, 350-commit push, file pagination, corrupt index, branch rule, 409 retry, unrelated history, renamed branch, deleted branch');
+  console.log('PASS: timestamp, escaping, README preservation, normal push, concurrent retry, rerun deduplication, new branch, forced push, index over 1 MB, broken markers, Markdown escaping, bot commit filter, 350-commit push, file pagination, corrupt index, branch rule, 409 retry, unrelated history, renamed branch, deleted branch, default-branch target, disguised commit, summary limit, merge label');
 })().catch(e=>{console.error(e);process.exitCode=1;});
