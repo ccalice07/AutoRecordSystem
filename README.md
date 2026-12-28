@@ -99,6 +99,10 @@ push → record-push.yml 觸發 → record-push.cjs 讀取提交與檔案差異 
 node .github/scripts/test-record-push.cjs
 ```
 
+## 授權
+
+本專案採用 [MIT License](LICENSE)，歡迎自由使用、修改與分享，只要保留原本的著作權與授權聲明。
+
 ## 本專案的上傳紀錄
 
 這個 repo 也裝了同一套系統，下方區塊由它自動產生。

@@ -101,6 +101,10 @@ GitHub runs the tests when you push a change to `action.yml` or `.github/scripts
 node .github/scripts/test-record-push.cjs
 ```
 
+## License
+
+This project is released under the [MIT License](LICENSE). You are welcome to use, modify and share it, as long as you keep the original copyright and license notice.
+
 ## This project's upload records
 
 This repository uses the system too. See the [latest records](README.md#本專案的上傳紀錄) or the [full table](docs/team-activity/README.md) (both in Traditional Chinese).
