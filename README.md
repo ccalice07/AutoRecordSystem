@@ -20,6 +20,7 @@ README 會出現像這樣的區塊（以下為虛構範例）：
 - **為小組專題設計**：表格與說明都是繁體中文，組員和老師打開 README 就能看到每次上傳。
 - **分開記錄上傳者與 commit 作者**：代替組員上傳或合併分支時，仍看得出是誰上傳、內容是誰寫的。
 - **每次上傳都有永久明細**：列出每筆提交，以及每個檔案新增、刪除的行數；README 只顯示最近的紀錄，舊明細仍會保留。
+- **安裝只要一個檔案**：其他專案用一行 `uses` 引用，修正錯誤時不必逐一更新各專案的腳本。
 - **自動執行**：網頁編輯、GitHub Desktop、指令 push 都會記錄，所有分支適用。
 - **集中在一處**：各分支的上傳都記到預設分支（通常是 `main`），並標示來源分支；合併時不會因紀錄檔衝突。
 - **不需要額外設定金鑰**：使用 GitHub 內建的 `GITHUB_TOKEN`，也沒有要安裝的套件。
@@ -29,18 +30,28 @@ README 會出現像這樣的區塊（以下為虛構範例）：
 
 ## 安裝到自己的專案
 
-1. 把下列檔案複製到專案的相同路徑：
+1. 在專案新增 `.github/workflows/record-push.yml`，內容如下：
 
-   ```text
-   .github/workflows/record-push.yml
-   .github/scripts/record-push.cjs
-   .github/scripts/test-record-push.cjs
-   docs/team-activity/GUIDE.md
+   ```yaml
+   name: Record team uploads
+
+   on:
+     push:
+       branches: ['**']
+
+   permissions:
+     contents: write
+     actions: read
+
+   jobs:
+     record:
+       runs-on: ubuntu-latest
+       timeout-minutes: 15
+       steps:
+         - uses: ccalice07/AutoRecordSystem@v1
    ```
 
-   想在修改腳本時自動跑測試，再加上 `.github/workflows/test.yml`（選用）。
-
-   `docs/team-activity/` 底下的其他檔案是本專案自己的紀錄，**不要複製**，系統會自動產生。
+   只需要這一個檔案，腳本會由 GitHub 自動取得，不必複製。
 
 2. 確認專案的 **Settings → Actions → General** 允許執行 Actions。
 3. commit 並 push 到預設分支。這次 push 就會成為第一筆紀錄。
@@ -55,18 +66,34 @@ push → record-push.yml 觸發 → record-push.cjs 讀取提交與檔案差異 
 
 | 產生的檔案 | 內容 |
 |---|---|
-| `README.md` 自動區塊 | 最近 100 筆 |
+| `README.md` 自動區塊 | 最近的紀錄，預設 100 筆 |
 | `docs/team-activity/README.md` | 全部紀錄的總表 |
 | `docs/team-activity/pushes/<run ID>.md` | 單次上傳的完整明細 |
 | `docs/team-activity/index.json` | 機器可讀的索引 |
 
-常見調整都在 `.github/scripts/record-push.cjs`：README 顯示筆數改 `README_LIMIT`，時區改 `taipei` 函式（表頭文字也要一起改）。
+## 調整設定
+
+需要時在 `uses` 下面加上 `with`，沒寫的項目使用預設值：
+
+```yaml
+      - uses: ccalice07/AutoRecordSystem@v1
+        with:
+          readme-limit: 50
+          summary-limit: 3
+```
+
+| 參數 | 預設值 | 說明 |
+|---|---:|---|
+| `readme-limit` | 100 | README 顯示最近幾筆紀錄 |
+| `summary-limit` | 5 | 每筆摘要最多列出幾筆提交 |
+
+`@v1` 會自動取得 v1 的修正。想固定在某個版本，改用 `@v1.0.0`。
 
 詳細規則與限制請看 [docs/team-activity/GUIDE.md](docs/team-activity/GUIDE.md)。
 
 ## 測試
 
-修改 `.github/scripts/` 後 push，GitHub 會自動執行測試。也可以在自己的電腦執行，需要 Node.js，不會連線到 GitHub：
+修改 `action.yml` 或 `.github/scripts/` 後 push，GitHub 會自動執行測試。也可以在自己的電腦執行，需要 Node.js，不會連線到 GitHub：
 
 ```bash
 node .github/scripts/test-record-push.cjs

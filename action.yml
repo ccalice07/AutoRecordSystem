@@ -1,0 +1,28 @@
+name: AutoRecordSystem
+description: 每次 push 自動記錄誰、在什麼時候、上傳了什麼，並寫回 README。Records every push in your README.
+author: ccalice07
+
+inputs:
+  readme-limit:
+    description: README 顯示最近幾筆紀錄。Number of recent records shown in the README.
+    default: '100'
+  summary-limit:
+    description: 每筆摘要最多列出幾筆提交。Maximum number of commits listed in each summary.
+    default: '5'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        README_LIMIT: ${{ inputs.readme-limit }}
+        SUMMARY_LIMIT: ${{ inputs.summary-limit }}
+      with:
+        retries: 3
+        # 409 由 record-push.cjs 重讀分支後自行重試
+        retry-exempt-status-codes: 400,401,403,404,409,422
+        script: |
+          const {ACTION_PATH, README_LIMIT, SUMMARY_LIMIT} = process.env;
+          const record = require(`${ACTION_PATH}/.github/scripts/record-push.cjs`);
+          await record({github, context, core, readmeLimit: README_LIMIT, summaryLimit: SUMMARY_LIMIT});

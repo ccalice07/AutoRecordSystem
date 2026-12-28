@@ -64,7 +64,7 @@ function fakeRepo({files={},shas=['s1'],message=sha=>`m ${sha}`,filesOf=()=>[],u
     updateRef:async({ref})=>{const status=updateRef(count('updateRef'));if(status)fail(status,'rejected');written.push(ref);for(const f of tree)files[f.path]=f.content;}
   }}};
   const context={repo:{owner:'team',repo:'project'},runId:42,actor:'mm',payload:{ref:'refs/heads/main',before:'before',after:shas.at(-1),forced,sender:{login:'mm'},commits:shas.map(id=>({id,message:message(id),author:{username:'dev'}})),...payload}};
-  const run=()=>record({github,context,sleep:noSleep,core:{info:m=>infos.push(m),summary:{addRaw:()=>({write:async()=>{}})}}});
+  const run=options=>record({...options,github,context,sleep:noSleep,core:{info:m=>infos.push(m),summary:{addRaw:()=>({write:async()=>{}})}}});
   return{run,written,read,files,calls,infos,peak:()=>peak,index:()=>JSON.parse(files['docs/team-activity/index.json']),detail:()=>files['docs/team-activity/pushes/42.md']};
 }
 
@@ -115,6 +115,15 @@ async function extraCases() {
   r=fakeRepo({parents:[{},{}]});await r.run();assert(r.detail().includes('合併提交'));
   r=fakeRepo();await r.run();assert(!r.detail().includes('合併提交：'));
 
+  // Action inputs arrive as strings; bad values and non-push events fail with a clear message.
+  r=fakeRepo({shas:['s1','s2','s3'],files:{'docs/team-activity/index.json':JSON.stringify([{id:'1',actor:'a',branch:'main',workflow_created_at_taipei:'2026-01-01 00:00:00 +08:00',commits:[],detail:'pushes/1.md'}])}});
+  await r.run({readmeLimit:'1',summaryLimit:'2'});
+  assert.equal(r.files['README.md'].split('\n').filter(l=>l.startsWith('| 20')).length,1);
+  assert(r.files['README.md'].includes('（最新 2 筆，共 3 筆）'));
+  assert(r.files['docs/team-activity/README.md'].includes('（最新 2 筆，共 3 筆）')&&r.files['docs/team-activity/README.md'].includes('pushes/1.md'));
+  for(const bad of ['0','-1','1.5','abc','']) await assert.rejects(fakeRepo().run({readmeLimit:bad}),/readme-limit 必須是大於 0 的整數/);
+  await assert.rejects(fakeRepo({payload:{before:undefined}}).run(),/只支援 push 事件/);
+
   // Missing README and index are created.
   assert(r.files['README.md'].startsWith('# Project'));
 
@@ -156,5 +165,5 @@ async function extraCases() {
   const once=block('original','one');assert.equal((block(once,'two').match(/team-activity:start/g)||[]).length,1);
   await scenario();await scenario({race:true});await scenario({duplicate:true});await scenario({created:true});await scenario({forced:true});await scenario({large:true});
   await extraCases();
-  console.log('PASS: timestamp, escaping, README preservation, normal push, concurrent retry, rerun deduplication, new branch, forced push, index over 1 MB, broken markers, Markdown escaping, bot commit filter, 350-commit push, file pagination, corrupt index, branch rule, 409 retry, unrelated history, renamed branch, deleted branch, default-branch target, disguised commit, summary limit, merge label');
+  console.log('PASS: timestamp, escaping, README preservation, normal push, concurrent retry, rerun deduplication, new branch, forced push, index over 1 MB, broken markers, Markdown escaping, bot commit filter, 350-commit push, file pagination, corrupt index, branch rule, 409 retry, unrelated history, renamed branch, deleted branch, default-branch target, disguised commit, summary limit, merge label, action inputs, unsupported event');
 })().catch(e=>{console.error(e);process.exitCode=1;});

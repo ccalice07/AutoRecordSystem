@@ -1,13 +1,14 @@
 'use strict';
 
-// README 自動區塊顯示的最近筆數；總表與 index.json 一律保留全部。
+// README 自動區塊顯示的最近筆數（action 參數 readme-limit）；總表與 index.json 一律保留全部。
 const README_LIMIT = 100;
-// 每筆摘要列出的最新提交數；完整清單保留在明細與 index.json。
+// 每筆摘要列出的最新提交數（action 參數 summary-limit）；完整清單保留在明細與 index.json。
 const SUMMARY_LIMIT = 5;
 // 單次上傳逐筆查詢檔案明細的提交上限；更舊的提交只記錄訊息，避免用盡 GITHUB_TOKEN 每小時 1,000 次的額度。
 const DETAIL_LIMIT = 300;
 const CONCURRENCY = 8;
 const MAX_ATTEMPTS = 6;
+const GUIDE_URL = 'https://github.com/ccalice07/AutoRecordSystem/blob/main/docs/team-activity/GUIDE.md';
 const INDEX_PATH = 'docs/team-activity/index.json';
 const BOT_COMMIT = 'docs: record team upload ';
 
@@ -59,27 +60,27 @@ const isBotCommit = c => !!c.message?.startsWith(BOT_COMMIT)
   && (c.author_login ?? c.author?.username ?? c.author?.name) === 'github-actions[bot]';
 
 // 摘要省略本系統自己的提交；全部都是時仍照列，避免出現空白摘要。
-function summarize(commits) {
+function summarize(commits, limit=SUMMARY_LIMIT) {
   const own = commits.filter(c => !isBotCommit(c));
   const list = own.length ? own : commits;
-  const text = list.slice(-SUMMARY_LIMIT).map(c => escape(c.message)).join('；');
-  return list.length > SUMMARY_LIMIT ? `${text}（最新 ${SUMMARY_LIMIT} 筆，共 ${list.length} 筆）` : text;
+  const text = list.slice(-limit).map(c => escape(c.message)).join('；');
+  return list.length > limit ? `${text}（最新 ${limit} 筆，共 ${list.length} 筆）` : text;
 }
 
-function renderTable(index) {
-  const lines=['# 組員上傳紀錄', '', '[紀錄規則](GUIDE.md)', '',
+function renderTable(index, {summaryLimit}) {
+  const lines=['# 組員上傳紀錄', '', `[紀錄規則](${GUIDE_URL})`, '',
     '依 GitHub 工作流程建立時間排序。作者與上傳者分開；完整清單保存於 index.json，每次上傳的細節永久另存。', '',
     '| GitHub 工作流程建立時間（Asia/Taipei） | 上傳帳號 | 分支 | 提交摘要 | 詳細紀錄 |', '|---|---|---|---|---|'];
-  for(const r of index) lines.push(`| ${r.workflow_created_at_taipei} | ${escape(r.actor)} | ${escape(r.branch)} | ${summarize(r.commits)} | [查看](${r.detail}) |`);
+  for(const r of index) lines.push(`| ${r.workflow_created_at_taipei} | ${escape(r.actor)} | ${escape(r.branch)} | ${summarize(r.commits,summaryLimit)} | [查看](${r.detail}) |`);
   return lines.join('\n')+'\n';
 }
 
-function renderReadme(readme, index) {
+function renderReadme(readme, index, {readmeLimit,summaryLimit}) {
   const latest=index[0];
   // Maintain existing project-specific latest block and preserve all historical entries.
   const updated=readme.replace(/^- 更新帳號：.*$/m,`- 更新帳號：[@${latest.actor}](https://github.com/${latest.actor})（觸發上傳者；整理者 github-actions[bot]）`)
     .replace(/^- 更新時間：.*$/m,`- 更新時間：${latest.workflow_created_at_taipei}（Asia/Taipei；工作流程建立時間）`);
-  const rows=index.slice(0,README_LIMIT).map(r=>`| ${r.workflow_created_at_taipei} | ${escape(r.actor)} | ${escape(r.branch)} | [${summarize(r.commits)}](docs/team-activity/${r.detail}) |`);
+  const rows=index.slice(0,readmeLimit).map(r=>`| ${r.workflow_created_at_taipei} | ${escape(r.actor)} | ${escape(r.branch)} | [${summarize(r.commits,summaryLimit)}](docs/team-activity/${r.detail}) |`);
   return block(updated,['## 自動組員更新紀錄', '',
     `最近上傳者：${escape(latest.actor)}；時間：${latest.workflow_created_at_taipei}。`, '',
     '[每次上傳的帳號、時間、提交與檔案差異](docs/team-activity/README.md)', '',
@@ -179,7 +180,7 @@ async function createRecordCommit(github, base, head, id, contents) {
 
 // No cancellation group: every push gets a record. Optimistic retries merge concurrent records.
 // Every branch records to `target` (the default branch), so merging branches never conflicts over these files.
-async function writeRecord({github, core, base, target, entry, detail, sleep}) {
+async function writeRecord({github, core, base, target, entry, detail, limits, sleep}) {
   const {id}=entry;
   let head=await getHead(github,base,target);
   for(let attempt=1;;attempt++) {
@@ -191,8 +192,8 @@ async function writeRecord({github, core, base, target, entry, detail, sleep}) {
     const sha=await createRecordCommit(github,base,head,id,{
       [INDEX_PATH]:JSON.stringify(index,null,2)+'\n',
       [`docs/team-activity/pushes/${id}.md`]:detail,
-      'docs/team-activity/README.md':renderTable(index),
-      'README.md':renderReadme(readme,index)});
+      'docs/team-activity/README.md':renderTable(index,limits),
+      'README.md':renderReadme(readme,index,limits)});
     try {
       await github.rest.git.updateRef({...base,ref:`heads/${target}`,sha,force:false});
       core.info(`Recorded upload ${id} from ${entry.branch} on ${target}`);return;
@@ -208,8 +209,18 @@ async function writeRecord({github, core, base, target, entry, detail, sleep}) {
   }
 }
 
-module.exports = async function recordPush({github, context, core, sleep=ms=>new Promise(done=>setTimeout(done,ms))}) {
+// Action inputs arrive as strings.
+function positiveInt(name, value) {
+  const n=Number(value);
+  if(!Number.isInteger(n)||n<1) throw new Error(`${name} 必須是大於 0 的整數，目前是「${value}」。`);
+  return n;
+}
+
+module.exports = async function recordPush({github, context, core, readmeLimit=README_LIMIT, summaryLimit=SUMMARY_LIMIT,
+  sleep=ms=>new Promise(done=>setTimeout(done,ms))}) {
+  const limits={readmeLimit:positiveInt('readme-limit',readmeLimit),summaryLimit:positiveInt('summary-limit',summaryLimit)};
   const e=context.payload;
+  if (!e.before) throw new Error('AutoRecordSystem 只支援 push 事件，請確認工作流程的 on 設定。');
   if (e.deleted || !e.ref?.startsWith('refs/heads/')) return;
   // Renaming a branch, or creating one from existing history, uploads nothing new.
   if (/^0+$/.test(e.before) && (e.commits||[]).every(isBotCommit)) {
@@ -227,6 +238,6 @@ module.exports = async function recordPush({github, context, core, sleep=ms=>new
     run_url:`https://github.com/${owner}/${repo}/actions/runs/${id}`,commits};
   const detail=report(entry,`${owner}/${repo}`);
   await core.summary.addRaw(detail).write();
-  await writeRecord({github,core,base,target:e.repository?.default_branch||entry.branch,entry,detail,sleep});
+  await writeRecord({github,core,base,target:e.repository?.default_branch||entry.branch,entry,detail,limits,sleep});
 };
 module.exports.test={escape,taipei,block,report,summarize,SUMMARY_LIMIT,DETAIL_LIMIT,CONCURRENCY,MAX_ATTEMPTS};
