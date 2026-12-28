@@ -79,12 +79,13 @@ node .github/scripts/test-record-push.cjs
 <!-- team-activity:start -->
 ## 自動組員更新紀錄
 
-最近上傳者：ccalice07；時間：2026-12-27 22:23:14 +08:00。
+最近上傳者：ccalice07；時間：2026-12-28 12:22:35 +08:00。
 
 [每次上傳的帳號、時間、提交與檔案差異](docs/team-activity/README.md)
 
 | 時間（Asia/Taipei） | 上傳帳號 | 變更摘要 |
 |---|---|---|
+| 2026-12-28 12:22:35 +08:00 | ccalice07 | [紀錄集中寫到預設分支，並修正摘要與統計問題](docs/team-activity/pushes/52223681965.md) |
 | 2026-12-27 22:23:14 +08:00 | ccalice07 | [分支改名或沒有新提交的新分支不再產生紀錄](docs/team-activity/pushes/52122214676.md) |
 | 2026-12-27 22:18:23 +08:00 | ccalice07 | [在中英文 README 補充專案特色](docs/team-activity/pushes/52121613301.md) |
 | 2026-12-26 17:42:00 +08:00 | ccalice07 | [Initial commit；整理自動更新紀錄系統為可重複使用的版本；改善紀錄腳本的效能、穩定性與測試；新增英文版 README 與語言切換連結；修正改寫第一個提交後強制推送會記錄失敗的問題](docs/team-activity/pushes/51929715564.md) |
