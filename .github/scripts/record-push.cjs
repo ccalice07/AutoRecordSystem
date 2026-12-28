@@ -79,11 +79,11 @@ function renderReadme(readme, index) {
   // Maintain existing project-specific latest block and preserve all historical entries.
   const updated=readme.replace(/^- 更新帳號：.*$/m,`- 更新帳號：[@${latest.actor}](https://github.com/${latest.actor})（觸發上傳者；整理者 github-actions[bot]）`)
     .replace(/^- 更新時間：.*$/m,`- 更新時間：${latest.workflow_created_at_taipei}（Asia/Taipei；工作流程建立時間）`);
-  const rows=index.slice(0,README_LIMIT).map(r=>`| ${r.workflow_created_at_taipei} | ${escape(r.actor)} | [${summarize(r.commits)}](docs/team-activity/${r.detail}) |`);
+  const rows=index.slice(0,README_LIMIT).map(r=>`| ${r.workflow_created_at_taipei} | ${escape(r.actor)} | ${escape(r.branch)} | [${summarize(r.commits)}](docs/team-activity/${r.detail}) |`);
   return block(updated,['## 自動組員更新紀錄', '',
     `最近上傳者：${escape(latest.actor)}；時間：${latest.workflow_created_at_taipei}。`, '',
     '[每次上傳的帳號、時間、提交與檔案差異](docs/team-activity/README.md)', '',
-    '| 時間（Asia/Taipei） | 上傳帳號 | 變更摘要 |', '|---|---|---|', ...rows].join('\n'));
+    '| 時間（Asia/Taipei） | 上傳帳號 | 分支 | 變更摘要 |', '|---|---|---|---|', ...rows].join('\n'));
 }
 
 function addToIndex(index, entry) {

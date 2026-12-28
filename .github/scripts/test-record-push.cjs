@@ -106,6 +106,9 @@ async function extraCases() {
     r=fakeRepo({updateRef:n=>n===1?409:0,payload:{ref,repository:{default_branch:'main'}}});await r.run();
     assert.deepEqual(r.written,['heads/main']);assert.deepEqual([...r.read],['heads/main']);
     assert.equal(r.index()[0].branch,ref.slice(11));
+    // The README table names the source branch, in a column that matches its header.
+    const [header,,row]=r.files['README.md'].split('\n').filter(l=>l.startsWith('|')).map(l=>l.split(' | '));
+    assert.equal(header[2],'分支');assert.equal(row[2],ref.slice(11));assert.equal(row.length,header.length);
   }
 
   // Merge commits repeat the merged diff, so the detail says so.

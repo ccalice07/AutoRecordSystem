@@ -8,10 +8,10 @@ AutoRecordSystem uses GitHub Actions to record who uploaded what, and when. Each
 
 A section like this appears in your README (made-up example):
 
-> | Time (Asia/Taipei) | Uploaded by | Changes |
-> |---|---|---|
-> | 2026-01-02 14:30:05 +08:00 | member-a | Add login page |
-> | 2026-01-02 11:12:40 +08:00 | member-b | Fix data loading error；Add tests |
+> | Time (Asia/Taipei) | Uploaded by | Branch | Changes |
+> |---|---|---|---|
+> | 2026-01-02 14:30:05 +08:00 | member-a | feature/login | Add login page |
+> | 2026-01-02 11:12:40 +08:00 | member-b | main | Fix data loading error; Add tests |
 
 Click an entry under Changes to see every commit in that upload, with the lines added and deleted in each file.
 
