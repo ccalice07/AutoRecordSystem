@@ -1,0 +1,51 @@
+name: Release
+
+# 發布 v1.2.3 這類版本後，把 v1 移到同一個 commit，引用 @v1 的專案就會使用新版。
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  move-major-tag:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node .github/scripts/test-record-push.cjs
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^(v[0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$TAG 不是 v1.2.3 格式，不移動標籤。"
+            exit 0
+          fi
+          major="${BASH_REMATCH[1]}"
+          sha="$(git rev-parse HEAD)"
+          refs="repos/$GITHUB_REPOSITORY/git/refs"
+          # force=false：只能往新版移動，補發舊版時不會讓 v1 倒退。
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" --silent; then
+            gh api -X PATCH "$refs/tags/$major" -f sha="$sha" -F force=false --silent && moved=1
+          else
+            gh api "$refs" -f ref="refs/tags/$major" -f sha="$sha" --silent && moved=1
+          fi
+          if [[ -z "${moved:-}" ]]; then
+            {
+              echo "### $major 沒有移動"
+              echo "如果 $TAG 比 $major 舊，不必處理。否則可能是這版改到 .github/workflows/，GitHub 不允許機器人移動標籤，請在自己的電腦執行："
+              echo '```bash'
+              echo "git fetch origin --tags --force"
+              echo "git tag -f $major $TAG"
+              echo "git push -f origin $major"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::$major 沒有移動，處理方式見這次執行的 Summary。"
+            exit 1
+          fi
+          echo "$major 已移到 $TAG（$sha）。"
