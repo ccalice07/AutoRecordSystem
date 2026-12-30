@@ -26,6 +26,8 @@ README 會出現像這樣的區塊（以下為虛構範例）：
 - **不需要額外設定金鑰**：使用 GitHub 內建的 `GITHUB_TOKEN`，也沒有要安裝的套件。
 - **不覆蓋原本內容**：只更新 README 裡的自動區塊，手寫內容會保留。
 - **多人同時上傳也不漏**：遇到衝突會重讀最新版本再重試，不使用強制推送。
+- **統計每人的上傳與提交**：同一提交只算一次，不含合併提交，合併分支不會灌水。
+- **紀錄遺失會提醒**：合併衝突時如果弄丟紀錄，Actions 會顯示警告並列出是哪幾筆。
 - **不重複記錄**：重跑同一次 Actions 不會多出一筆。
 
 ## 安裝到自己的專案
@@ -67,7 +69,7 @@ push → record-push.yml 觸發 → record-push.cjs 讀取提交與檔案差異 
 | 產生的檔案 | 內容 |
 |---|---|
 | `README.md` 自動區塊 | 最近的紀錄，預設 100 筆 |
-| `docs/team-activity/README.md` | 全部紀錄的總表 |
+| `docs/team-activity/README.md` | 組員統計與全部紀錄的總表 |
 | `docs/team-activity/pushes/<run ID>.md` | 單次上傳的完整明細 |
 | `docs/team-activity/index.json` | 機器可讀的索引 |
 
@@ -87,13 +89,13 @@ push → record-push.yml 觸發 → record-push.cjs 讀取提交與檔案差異 
 | `readme-limit` | 100 | README 顯示最近幾筆紀錄 |
 | `summary-limit` | 5 | 每筆摘要最多列出幾筆提交 |
 
-`@v1` 會自動取得 v1 的修正。想固定在某個版本，改用 `@v1.0.0`。
+`@v1` 會自動取得 v1 的修正。想固定在某個版本，改用 `@v1.0.0`。各版本的差異見 [CHANGELOG.md](CHANGELOG.md)。
 
 詳細規則與限制請看 [docs/team-activity/GUIDE.md](docs/team-activity/GUIDE.md)。
 
 ## 測試
 
-修改 `action.yml` 或 `.github/scripts/` 後 push，GitHub 會自動執行測試。也可以在自己的電腦執行，需要 Node.js，不會連線到 GitHub：
+修改 `action.yml` 或 `.github/scripts/` 後 push 或開 PR，GitHub 會自動執行測試。也可以在自己的電腦執行，需要 Node.js，不會連線到 GitHub：
 
 ```bash
 node .github/scripts/test-record-push.cjs

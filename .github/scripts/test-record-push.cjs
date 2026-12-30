@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const record=require('./record-push.cjs');
-const {taipei,escape,block,summarize,SUMMARY_LIMIT,DETAIL_LIMIT,CONCURRENCY,MAX_ATTEMPTS}=record.test;
+const {taipei,escape,block,summarize,memberStats,SUMMARY_LIMIT,DETAIL_LIMIT,CONCURRENCY,MAX_ATTEMPTS}=record.test;
 const noSleep=async()=>{};
 
 async function scenario({race=false,duplicate=false,created=false,forced=false,large=false}={}) {
@@ -46,26 +46,42 @@ async function scenario({race=false,duplicate=false,created=false,forced=false,l
 }
 
 // Failure and scale cases: a small in-memory repository that applies written trees to `files`.
-function fakeRepo({files={},shas=['s1'],message=sha=>`m ${sha}`,filesOf=()=>[],updateRef=()=>{},head=()=>'h',unrelated=false,forced=false,payload={},parents=[{}]}={}) {
-  const calls={},infos=[],written=[];let tree,active=0,peak=0;
+function fakeRepo({files={},shas=['s1'],message=sha=>`m ${sha}`,filesOf=()=>[],updateRef=()=>{},head=()=>'h',unrelated=false,forced=false,payload={},parents=[{}],lostCheck=0}={}) {
+  const calls={},infos=[],warnings=[],written=[];let tree,active=0,peak=0;
   const read=new Set();
   const count=name=>{calls[name]=(calls[name]||0)+1;return calls[name];};
   const fail=(status,text)=>{throw Object.assign(new Error(text),{status});};
+  // Entries directly inside a folder, like the Contents API returns.
+  const list=dir=>{
+    const prefix=dir&&`${dir}/`, found=new Map();
+    for(const p of Object.keys(files)) if(p.startsWith(prefix)) {
+      const [name,...rest]=p.slice(prefix.length).split('/');
+      found.set(name,{name,path:prefix+name,type:rest.length?'dir':'file',sha:prefix+name});
+    }
+    return [...found.values()];
+  };
   const github={rest:{repos:{
     compareCommitsWithBasehead:async({page,per_page})=>{count('compare');if(unrelated)fail(404,'No common ancestor');return{data:{commits:shas.slice((page-1)*per_page,page*per_page).map(sha=>({sha,commit:{message:message(sha)},author:{login:'dev'}}))}};},
     getCommit:async({ref,page,per_page})=>{count('getCommit');peak=Math.max(peak,++active);await new Promise(setImmediate);active--;
       return{data:{commit:{message:message(ref),author:{name:'n',date:'2026-10-29T16:00:00Z'},committer:{date:'2026-10-29T16:00:00Z'}},author:{login:'dev'},parents,files:filesOf(ref).slice((page-1)*per_page,page*per_page)}};},
-    getContent:async({path})=>path in files?{data:{content:Buffer.from(files[path]).toString('base64')}}:fail(404,'Not Found')
+    getContent:async({path})=>{
+      if(path in files) return{data:{content:Buffer.from(files[path]).toString('base64')}};
+      const data=list(path);
+      return data.length?{data}:fail(404,'Not Found');
+    }
   },actions:{getWorkflowRun:async()=>({data:{created_at:'2026-10-29T16:02:03Z'}})},git:{
     getRef:async({ref})=>{read.add(ref);const sha=head(count('getRef'));return sha?{data:{object:{sha}}}:fail(404,'Not Found');},
     getCommit:async()=>({data:{tree:{sha:'t'}}}),
+    // 'h' is the branch head, so its tree is the root folder.
+    getTree:async({tree_sha})=>{if(lostCheck&&tree_sha!=='h')fail(lostCheck,'tree error');
+      return{data:{tree:list(tree_sha==='h'?'':tree_sha).map(f=>({path:f.name,type:f.type==='dir'?'tree':'blob'}))}};},
     createTree:async args=>{tree=args.tree;return{data:{sha:'t2'}};},
     createCommit:async()=>({data:{sha:'c'}}),
     updateRef:async({ref})=>{const status=updateRef(count('updateRef'));if(status)fail(status,'rejected');written.push(ref);for(const f of tree)files[f.path]=f.content;}
   }}};
   const context={repo:{owner:'team',repo:'project'},runId:42,actor:'mm',payload:{ref:'refs/heads/main',before:'before',after:shas.at(-1),forced,sender:{login:'mm'},commits:shas.map(id=>({id,message:message(id),author:{username:'dev'}})),...payload}};
-  const run=options=>record({...options,github,context,sleep:noSleep,core:{info:m=>infos.push(m),summary:{addRaw:()=>({write:async()=>{}})}}});
-  return{run,written,read,files,calls,infos,peak:()=>peak,index:()=>JSON.parse(files['docs/team-activity/index.json']),detail:()=>files['docs/team-activity/pushes/42.md']};
+  const run=options=>record({...options,github,context,sleep:noSleep,core:{info:m=>infos.push(m),warning:m=>warnings.push(m),summary:{addRaw:()=>({write:async()=>{}})}}});
+  return{run,written,read,files,calls,infos,warnings,peak:()=>peak,index:()=>JSON.parse(files['docs/team-activity/index.json']),detail:()=>files['docs/team-activity/pushes/42.md']};
 }
 
 async function extraCases() {
@@ -124,6 +140,42 @@ async function extraCases() {
   for(const bad of ['0','-1','1.5','abc','']) await assert.rejects(fakeRepo().run({readmeLimit:bad}),/readme-limit 必須是大於 0 的整數/);
   await assert.rejects(fakeRepo({payload:{before:undefined}}).run(),/只支援 push 事件/);
 
+  // An existing readme.md is reused; README.md wins when both exist.
+  for(const [names,used] of [[['readme.md'],'readme.md'],[['Readme.MD'],'Readme.MD'],[['readme.md','README.md'],'README.md']]) {
+    const before=Object.fromEntries(names.map(n=>[n,`# ${n}\n手寫內容\n`]));
+    const f=fakeRepo({files:{...before}});await f.run();
+    assert.deepEqual(Object.keys(f.files).filter(n=>/^readme/i.test(n)).sort(),[...names].sort());
+    for(const n of names) assert.equal(f.files[n].includes('team-activity:start'),n===used);
+    assert(f.files[used].startsWith(before[used].trimEnd()));
+  }
+
+  // An empty commit message still gives a visible link and heading.
+  let blank=fakeRepo({message:()=>''});await blank.run();
+  assert(blank.files['README.md'].includes('[（無提交訊息）](')&&blank.detail().includes('### （無提交訊息）'));
+
+  // Detail files missing from the index are reported; a failed check never fails the run.
+  const oldEntry=id=>({id,actor:'a',branch:'main',workflow_created_at_taipei:'2026-01-01 00:00:00 +08:00',commits:[],detail:`pushes/${id}.md`});
+  const withDetails=(ids,extra)=>fakeRepo({...extra,files:{'docs/team-activity/index.json':JSON.stringify([oldEntry('1')]),
+    ...Object.fromEntries(ids.map(id=>[`docs/team-activity/pushes/${id}.md`,'x']))}});
+  let lost=withDetails(['1','2','3']);await lost.run();
+  assert.equal(lost.warnings.length,1);assert(lost.warnings[0].includes('少了 2 筆')&&lost.warnings[0].includes('2.md、3.md'));
+  assert.equal(lost.index().length,2);
+  lost=withDetails(['1','notes']);await lost.run();assert.deepEqual(lost.warnings,[]);
+  lost=withDetails(['1','2'],{lostCheck:500});await lost.run();assert.deepEqual(lost.warnings,[]);assert.equal(lost.index().length,2);
+
+  // Member totals: a commit counts once, for its author; merges and this system's commits are left out.
+  const at=d=>`2026-01-0${d} 00:00:00 +08:00`;
+  const c=(sha,author_login,message='m',more={})=>({sha,author_login,message,...more});
+  assert.deepEqual(memberStats([
+    {actor:'amy',workflow_created_at_taipei:at(3),commits:[c('1','amy'),c('2','bob'),c('m1','amy','Merge pull request #1 from x'),c('m2','amy','整合',{is_merge:true})]},
+    {actor:'bob',workflow_created_at_taipei:at(2),commits:[c('2','bob'),c('3','bob','Merge sort 實作'),c('4','bob','Merge branch 說明',{is_merge:false}),c('5',null),
+      c('b','github-actions[bot]','docs: record team upload 1')]},
+    {actor:'amy',workflow_created_at_taipei:at(1),commits:[]},
+  ]),[{login:'bob',uploads:1,commits:3,latest:at(2)},{login:'amy',uploads:2,commits:1,latest:at(3)},{login:null,uploads:0,commits:1,latest:null}]);
+  let stats=fakeRepo({parents:[{},{}]});await stats.run();
+  assert.equal(stats.index()[0].commits[0].is_merge,true);
+  assert(stats.files['docs/team-activity/README.md'].includes('| mm | 1 | 0 | 2026-10-30 00:02:03 +08:00 |'));
+
   // Missing README and index are created.
   assert(r.files['README.md'].startsWith('# Project'));
 
@@ -165,5 +217,5 @@ async function extraCases() {
   const once=block('original','one');assert.equal((block(once,'two').match(/team-activity:start/g)||[]).length,1);
   await scenario();await scenario({race:true});await scenario({duplicate:true});await scenario({created:true});await scenario({forced:true});await scenario({large:true});
   await extraCases();
-  console.log('PASS: timestamp, escaping, README preservation, normal push, concurrent retry, rerun deduplication, new branch, forced push, index over 1 MB, broken markers, Markdown escaping, bot commit filter, 350-commit push, file pagination, corrupt index, branch rule, 409 retry, unrelated history, renamed branch, deleted branch, default-branch target, disguised commit, summary limit, merge label, action inputs, unsupported event');
+  console.log('PASS: timestamp, escaping, README preservation, normal push, concurrent retry, rerun deduplication, new branch, forced push, index over 1 MB, broken markers, Markdown escaping, bot commit filter, 350-commit push, file pagination, corrupt index, branch rule, 409 retry, unrelated history, renamed branch, deleted branch, default-branch target, disguised commit, summary limit, merge label, action inputs, unsupported event, readme.md, empty message, lost records, member totals');
 })().catch(e=>{console.error(e);process.exitCode=1;});

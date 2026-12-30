@@ -28,6 +28,8 @@ The example is translated. The headings and labels the system generates are in T
 - **No keys to set up**: uses GitHub's built-in `GITHUB_TOKEN` and has no packages to install.
 - **Keeps your content**: only the automatic section of the README is updated.
 - **Handles simultaneous pushes**: if the branch has moved on, it reads the latest version and tries again. It never force-pushes.
+- **Totals for each member**: counts uploads and commits per person. Each commit counts once and merge commits are left out, so merging branches does not inflate the numbers.
+- **Warns about lost records**: if records disappear while someone resolves a merge conflict, the Actions run shows a warning that lists them.
 - **No duplicates**: re-running the same Actions run does not add a second record.
 
 ## Add it to your project
@@ -69,7 +71,7 @@ push → record-push.yml starts → record-push.cjs reads the commits and file c
 | Generated file | Contents |
 |---|---|
 | Automatic section of `README.md` | The latest records, 100 by default |
-| `docs/team-activity/README.md` | A table of all records |
+| `docs/team-activity/README.md` | Member totals and a table of all records |
 | `docs/team-activity/pushes/<run ID>.md` | Full details of one upload |
 | `docs/team-activity/index.json` | A machine-readable index |
 
@@ -89,13 +91,13 @@ To change a setting, add `with` under `uses`. Anything you leave out keeps its d
 | `readme-limit` | 100 | Number of recent records shown in the README |
 | `summary-limit` | 5 | Maximum number of commits listed in each summary |
 
-`@v1` picks up fixes to v1 automatically. To stay on one exact version, use `@v1.0.0`.
+`@v1` picks up fixes to v1 automatically. To stay on one exact version, use `@v1.0.0`. See [CHANGELOG.md](CHANGELOG.md) (in Traditional Chinese) for what changed in each version.
 
 For the full rules and limits, see [docs/team-activity/GUIDE.md](docs/team-activity/GUIDE.md) (in Traditional Chinese).
 
 ## Tests
 
-GitHub runs the tests when you push a change to `action.yml` or `.github/scripts/`. You can also run them on your own computer. They need Node.js and do not connect to GitHub:
+GitHub runs the tests when you push a change to `action.yml` or `.github/scripts/`, or open a pull request with one. You can also run them on your own computer. They need Node.js and do not connect to GitHub:
 
 ```bash
 node .github/scripts/test-record-push.cjs

@@ -6,6 +6,11 @@ on:
       - 'action.yml'
       - '.github/scripts/**'
       - '.github/workflows/test.yml'
+  pull_request:
+    paths:
+      - 'action.yml'
+      - '.github/scripts/**'
+      - '.github/workflows/test.yml'
 
 permissions:
   contents: read
