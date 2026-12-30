@@ -1,5 +1,28 @@
 [
   {
+    "id": "52816092856",
+    "branch": "main",
+    "actor": "ccalice07",
+    "sender": "ccalice07",
+    "before": "d2ed9e9849fe71e2e6a99c8d870d137b9d40795a",
+    "after": "8c172d1c575b04228f1e3307ac0d908c215da11b",
+    "created": false,
+    "forced": false,
+    "scope": "完整 before..after 提交範圍；逐提交取得修改檔案",
+    "workflow_created_at_taipei": "2026-12-31 02:44:59 +08:00",
+    "recorded_at_taipei": "2026-12-31 02:45:08 +08:00",
+    "run_url": "https://github.com/ccalice07/AutoRecordSystem/actions/runs/52816092856",
+    "commits": [
+      {
+        "sha": "8c172d1c575b04228f1e3307ac0d908c215da11b",
+        "message": "加上組員統計與紀錄遺失警告，並修正兩個邊界情況",
+        "author_login": "ccalice07",
+        "is_merge": false
+      }
+    ],
+    "detail": "pushes/52816092856.md"
+  },
+  {
     "id": "52236228159",
     "branch": "main",
     "actor": "ccalice07",
