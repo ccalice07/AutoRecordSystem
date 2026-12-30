@@ -112,12 +112,13 @@ node .github/scripts/test-record-push.cjs
 <!-- team-activity:start -->
 ## 自動組員更新紀錄
 
-最近上傳者：ccalice07；時間：2026-12-31 02:44:59 +08:00。
+最近上傳者：ccalice07；時間：2026-12-31 02:47:23 +08:00。
 
 [每次上傳的帳號、時間、提交與檔案差異](docs/team-activity/README.md)
 
 | 時間（Asia/Taipei） | 上傳帳號 | 分支 | 變更摘要 |
 |---|---|---|---|
+| 2026-12-31 02:47:23 +08:00 | ccalice07 | main | [發布新版時自動移動 v1 標籤](docs/team-activity/pushes/52816514346.md) |
 | 2026-12-31 02:44:59 +08:00 | ccalice07 | main | [加上組員統計與紀錄遺失警告，並修正兩個邊界情況](docs/team-activity/pushes/52816092856.md) |
 | 2026-12-28 14:02:44 +08:00 | ccalice07 | main | [加上 MIT License](docs/team-activity/pushes/52236228159.md) |
 | 2026-12-28 12:31:13 +08:00 | ccalice07 | main | [做成可引用的 GitHub Action](docs/team-activity/pushes/52224734928.md) |
